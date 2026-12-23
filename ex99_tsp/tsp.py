@@ -281,6 +281,70 @@ def _or_opt_pass(tour, d, n, k, deadline):
     return moved
 
 
+def _or_opt_pass_rev(tour, d, n, k, deadline):
+    """Or-opt k avec insertion du segment RETOURNÉ : move 3-opt (3 arêtes
+    coupées) que l'Or-opt direct ne voit pas. Même coût qu'un passage
+    Or-opt (scan par morceaux)."""
+    moved = 0
+    if n < 2 * k + 2:
+        return 0
+    tt = tour + [tour[0]]
+    ec = [0.0] * n
+    for u in range(n):
+        ec[u] = d[tt[u]][tt[u + 1]]
+    pos = {v: idx for idx, v in enumerate(tour)}
+    for i in range(n):
+        if time.monotonic() > deadline:
+            return moved
+        p = tour[i - 1]
+        s0 = tour[i % n]
+        sk = tour[(i + k - 1) % n]
+        q = tour[(i + k) % n]
+        base = d[p][q] - d[p][s0] - d[sk][q]
+        dxk = d[sk]
+        dx0 = d[s0]
+        forb = set()
+        for x in (p, q):
+            j = pos[x]
+            forb.add(j)
+            forb.add(j - 1)
+        for j in range(i % n, i % n + k):
+            x = tour[j % n]
+            jj = pos[x]
+            forb.add(jj)
+            forb.add(jj - 1)
+        best_delta = _EPS
+        best_upos = -1
+        lo = 0
+        for f in sorted(x for x in forb if x >= 0) + [n]:
+            if f > lo:
+                for upos in range(lo, f):
+                    delta = base + dxk[tt[upos]] + dx0[tt[upos + 1]] - ec[upos]
+                    if delta < best_delta:
+                        best_delta = delta
+                        best_upos = upos
+            lo = f + 1
+            if lo >= n:
+                break
+        if best_upos >= 0:
+            w = tt[best_upos + 1]
+            if i + k <= n:
+                seg = tour[i:i + k][::-1]
+                new = tour[:i] + tour[i + k:]
+            else:
+                j0 = (i + k) % n
+                seg = (tour[i:] + tour[:j0])[::-1]
+                new = tour[j0:i]
+            wpos = new.index(w)
+            tour[:] = new[:wpos] + seg + new[wpos:]
+            tt = tour + [tour[0]]
+            for u in range(n):
+                ec[u] = d[tt[u]][tt[u + 1]]
+            pos = {v: idx for idx, v in enumerate(tour)}
+            moved += 1
+    return moved
+
+
 def _or_opt_until_stable(tour, d, n, k, deadline, max_passes):
     for _ in range(max_passes):
         if time.monotonic() > deadline:
@@ -308,40 +372,39 @@ def solve(points, time_limit):
     d = _dist_matrix(pts)
 
     tour = _nn(d, n, 0)
-    L = _tour_len(tour, d, n)
 
     _two_opt_until_stable(tour, d, n, deadline)
-    for _ in range(4):
+    for _ in range(3):
         if time.monotonic() > deadline - 3.0:
             break
         if _or_opt_pass(tour, d, n, 1, deadline) == 0:
             break
-    for _ in range(3):
+    for _ in range(2):
         if time.monotonic() > deadline - 2.0:
             break
         _two_opt_until_stable(tour, d, n, deadline)
         if _or_opt_pass(tour, d, n, 1, deadline) == 0:
             break
-    if time.monotonic() < deadline - 1.2:
-        _or_opt_pass(tour, d, n, 3, deadline)
-    if time.monotonic() < deadline - 1.2:
-        _or_opt_pass(tour, d, n, 2, deadline)
+    if time.monotonic() < deadline - 2.4:
+        _or_opt_pass_rev(tour, d, n, 2, deadline)
+    if time.monotonic() < deadline - 1.6:
+        _or_opt_pass_rev(tour, d, n, 3, deadline)
     _two_opt_until_stable(tour, d, n, deadline)
-    for _ in range(2):
-        if time.monotonic() > deadline - 1.2:
-            break
+    if time.monotonic() < deadline - 1.0:
+        _or_opt_pass(tour, d, n, 1, deadline)
+    if time.monotonic() < deadline - 0.5:
         _two_opt_until_stable(tour, d, n, deadline)
-        if _or_opt_pass(tour, d, n, 1, deadline) == 0:
-            break
-    _two_opt_until_stable(tour, d, n, deadline)
-    # si beaucoup de temps reste (time_limit > ~24 s) : redemarrages double-bridge
-    while time.monotonic() < deadline - 6:
+    # si beaucoup de temps reste (time_limit > ~26 s) : redemarrages double-bridge
+    while time.monotonic() < deadline - 8:
         _double_bridge(tour, n)
         _two_opt_until_stable(tour, d, n, deadline)
         for _ in range(3):
-            if time.monotonic() > deadline - 2:
+            if time.monotonic() > deadline - 3:
                 break
             if _or_opt_pass(tour, d, n, 1, deadline) == 0:
                 break
+        if time.monotonic() < deadline - 2:
+            _or_opt_pass_rev(tour, d, n, 2, deadline)
+        _two_opt_until_stable(tour, d, n, deadline)
     _two_opt_until_stable(tour, d, n, deadline)
     return tour
