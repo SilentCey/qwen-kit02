@@ -142,8 +142,75 @@ def _two_opt_pass(tour, d, n, deadline):
 
 
 def _two_opt_until_stable(tour, d, n, deadline):
+    """2-opt premier-amélioration avec suivi des paires salies :
+    une paire (i, j) n'est rescanée que si un mouvement a modifié ses
+    4 arêtes depuis son dernier examen. Convergence identique au 2-opt
+    classique (vérifié), beaucoup plus rapide près de l'optimal local."""
+    di = [True] * n
+    dj = [True] * n
+    F = False
     while time.monotonic() < deadline:
-        if not _two_opt_pass(tour, d, n, deadline):
+        improved = False
+        wrap_moved = False
+        covered = [False] * n
+        for i in range(n - 1):
+            a = tour[i]
+            b = tour[i + 1]
+            da = d[a]
+            db = d[b]
+            dab = da[b]
+            done = False
+            if di[i]:
+                for j in range(i + 2, n - 1):
+                    c = tour[j]
+                    e = tour[j + 1]
+                    if da[c] + db[e] - dab - d[c][e] < _EPS:
+                        tour[i + 1:j + 1] = tour[i + 1:j + 1][::-1]
+                        for k in range(i, j + 1):
+                            di[k] = True
+                            dj[k] = True
+                            covered[k] = True
+                        improved = True
+                        b = tour[i + 1]
+                        db = d[b]
+                        dab = da[b]
+                        done = True
+                        break
+            else:
+                for j in range(i + 2, n - 1):
+                    if not dj[j]:
+                        continue
+                    c = tour[j]
+                    e = tour[j + 1]
+                    if da[c] + db[e] - dab - d[c][e] < _EPS:
+                        tour[i + 1:j + 1] = tour[i + 1:j + 1][::-1]
+                        for k in range(i, j + 1):
+                            di[k] = True
+                            dj[k] = True
+                            covered[k] = True
+                        improved = True
+                        b = tour[i + 1]
+                        db = d[b]
+                        dab = da[b]
+                        done = True
+                        break
+            if not done and (di[i] or F):
+                c = tour[n - 1]
+                e0 = tour[0]
+                if da[c] + db[e0] - dab - d[c][e0] < _EPS:
+                    tour[i + 1:] = tour[i + 1:][::-1]
+                    for k in range(i, n - 1):
+                        di[k] = True
+                        dj[k] = True
+                        covered[k] = True
+                    improved = True
+                    wrap_moved = True
+                    done = True
+            if not done:
+                di[i] = False
+        dj = covered
+        F = wrap_moved
+        if not improved:
             break
     return _tour_len(tour, d, n)
 
@@ -243,36 +310,35 @@ def solve(points, time_limit):
     tour = _nn(d, n, 0)
     L = _tour_len(tour, d, n)
 
-    # 2-opt jusqu'à convergence
     _two_opt_until_stable(tour, d, n, deadline)
-    # Or-opt 1 x3
-    for _ in range(3):
+    for _ in range(4):
         if time.monotonic() > deadline - 3.0:
             break
         if _or_opt_pass(tour, d, n, 1, deadline) == 0:
             break
-    # alternance 2-opt + Or-opt 1, x2
-    for _ in range(2):
-        if time.monotonic() > deadline - 3.0:
+    for _ in range(3):
+        if time.monotonic() > deadline - 2.0:
             break
-        _two_opt_pass(tour, d, n, deadline)
-        _or_opt_pass(tour, d, n, 1, deadline)
-    # Or-opt 3 puis Or-opt 2 (si le temps le permet)
+        _two_opt_until_stable(tour, d, n, deadline)
+        if _or_opt_pass(tour, d, n, 1, deadline) == 0:
+            break
     if time.monotonic() < deadline - 1.2:
         _or_opt_pass(tour, d, n, 3, deadline)
     if time.monotonic() < deadline - 1.2:
         _or_opt_pass(tour, d, n, 2, deadline)
     _two_opt_until_stable(tour, d, n, deadline)
-    # une dernière alternance si le temps le permet
-    if time.monotonic() < deadline - 1.2:
-        _two_opt_pass(tour, d, n, deadline)
-        _or_opt_pass(tour, d, n, 1, deadline)
+    for _ in range(2):
+        if time.monotonic() > deadline - 1.2:
+            break
+        _two_opt_until_stable(tour, d, n, deadline)
+        if _or_opt_pass(tour, d, n, 1, deadline) == 0:
+            break
     _two_opt_until_stable(tour, d, n, deadline)
     # si beaucoup de temps reste (time_limit > ~24 s) : redemarrages double-bridge
     while time.monotonic() < deadline - 6:
         _double_bridge(tour, n)
         _two_opt_until_stable(tour, d, n, deadline)
-        for _ in range(2):
+        for _ in range(3):
             if time.monotonic() > deadline - 2:
                 break
             if _or_opt_pass(tour, d, n, 1, deadline) == 0:
