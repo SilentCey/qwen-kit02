@@ -345,6 +345,87 @@ def _or_opt_pass_rev(tour, d, n, k, deadline):
     return moved
 
 
+def _apply_swap(tour, d, n, i, k, x, y, new, ip):
+    """3-opt R3 : x et y adjacents (y successeur de x), new = tour sans le
+    segment [i..i+k-1], p = tour[i-1] à l'index ip de new.
+    Nouveau tour = [s0..sk] + [p] + arc(y,p) inversé + [y] + arc(q,x).
+    Nouvelles arêtes : p-sk, s0-x, q-y ; amovées : p-s0, sk-q, x-y."""
+    if i + k <= n:
+        seg = tour[i:i + k]
+    else:
+        j0 = (i + k) % n
+        seg = tour[i:] + tour[:j0]
+    p = tour[i - 1]
+    new2 = new[ip:] + new[:ip]  # new2[0] = p, new2[1] = q
+    ix2 = new2.index(x)
+    tour[:] = seg + [p] + new2[ix2 + 2:][::-1] + [y] + new2[1:ix2 + 1]
+
+
+def _or_opt_pass_swap(tour, d, n, k, deadline):
+    """3-opt « swap » : même coût qu'un passage Or-opt (scan par morceaux).
+    Complément des passages Or-opt et retournés : troisième recollement
+    des 3 arêtes coupées (p-sk, s0-x, q-y)."""
+    moved = 0
+    if n < 2 * k + 2:
+        return 0
+    tt = tour + [tour[0]]
+    ec = [0.0] * n
+    for u in range(n):
+        ec[u] = d[tt[u]][tt[u + 1]]
+    pos = {v: idx for idx, v in enumerate(tour)}
+    for i in range(n):
+        if time.monotonic() > deadline:
+            return moved
+        p = tour[i - 1]
+        s0 = tour[i % n]
+        sk = tour[(i + k - 1) % n]
+        q = tour[(i + k) % n]
+        base = d[p][sk] - d[p][s0] - d[sk][q]
+        ds0 = d[s0]
+        dq = d[q]
+        forb = set()
+        for x in (p, q):
+            j = pos[x]
+            forb.add(j)
+            forb.add((j - 1) % n)
+        for j in range(i % n, i % n + k):
+            x = tour[j % n]
+            jj = pos[x]
+            forb.add(jj)
+            forb.add((jj - 1) % n)
+        best_delta = _EPS
+        best_upos = -1
+        lo = 0
+        for f in sorted(forb) + [n]:
+            if f > lo:
+                for upos in range(lo, f):
+                    delta = base + ds0[tt[upos]] + dq[tt[upos + 1]] - ec[upos]
+                    if delta < best_delta:
+                        best_delta = delta
+                        best_upos = upos
+            lo = f + 1
+            if lo >= n:
+                break
+        if best_upos >= 0:
+            x = tt[best_upos]
+            y = tt[best_upos + 1]
+            if i + k <= n:
+                new = tour[:i] + tour[i + k:]
+                ip = i - 1
+            else:
+                j0 = (i + k) % n
+                new = tour[j0:i]
+                ip = len(new) - 1
+            _apply_swap(tour, d, n, i, k, x, y, new, ip)
+            assert sorted(tour) == list(range(n))
+            tt = tour + [tour[0]]
+            for u in range(n):
+                ec[u] = d[tt[u]][tt[u + 1]]
+            pos = {v: idx for idx, v in enumerate(tour)}
+            moved += 1
+    return moved
+
+
 def _or_opt_until_stable(tour, d, n, k, deadline, max_passes):
     for _ in range(max_passes):
         if time.monotonic() > deadline:
@@ -390,6 +471,9 @@ def solve(points, time_limit):
     if time.monotonic() < deadline - 1.6:
         _or_opt_pass_rev(tour, d, n, 3, deadline)
     _two_opt_until_stable(tour, d, n, deadline)
+    if time.monotonic() < deadline - 3.0:
+        _or_opt_pass_swap(tour, d, n, 2, deadline)
+        _two_opt_until_stable(tour, d, n, deadline)
     if time.monotonic() < deadline - 1.0:
         _or_opt_pass(tour, d, n, 1, deadline)
     # dernier 2-opt : on le laisse courir jusqu'au bord de la limite
