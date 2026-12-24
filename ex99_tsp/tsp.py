@@ -475,8 +475,9 @@ def solve(points, time_limit):
         _or_opt_pass(tour, d, n, 4, deadline)
     # dernier 2-opt : on le laisse courir jusqu'au bord de la limite
     # (le bench tolère 2 s de grâce ; un passage en cours se termine,
-    # le suivant ne démarre que si le deadline le permet)
-    _two_opt_until_stable(tour, d, n, deadline + 0.45)
+    # le suivant ne démarre que si le deadline le permet) — les moves
+    # Or-opt k=4 créent des opportunités 2-opt, il faut plusieurs passages
+    _two_opt_until_stable(tour, d, n, deadline + 1.5)
     # si beaucoup de temps reste (time_limit > ~26 s) : redemarrages double-bridge
     while time.monotonic() < deadline - 8:
         _double_bridge(tour, n)
@@ -489,5 +490,5 @@ def solve(points, time_limit):
         if time.monotonic() < deadline - 2:
             _or_opt_pass_rev(tour, d, n, 2, deadline)
         _two_opt_until_stable(tour, d, n, deadline)
-    _two_opt_until_stable(tour, d, n, deadline + 0.45)
+    _two_opt_until_stable(tour, d, n, deadline + 1.5)
     return tour
